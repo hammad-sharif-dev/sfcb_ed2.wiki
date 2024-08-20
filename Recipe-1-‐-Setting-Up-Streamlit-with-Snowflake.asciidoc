@@ -1,0 +1,101 @@
+Setting Up Streamlit with Snowflake 
+Snowflake introduced Streamlit recently and it has allowed Snowflake to offer an ecosystem for data applications development and deployment in Cloud. 
+Getting ready
+The following examples can be run either via the Snowflake WebUI.
+How to do it
+1.	A pre-requisite for streamlit is Anaconda. We need to check if Anaconda is enabled already. For that, navigate Snowflake Console to Home > Admin > Billing & Terms and see if the “Anaconda Python Packages” is showing “Accepted”. It should appear as shown below. If not, please check the option.
+ 
+2.	In this step, we need to create repositories in Snowflake that enable storage and compute for Streamlit apps to execute. Streamlit apps are object and need a schema. Therefore we need to create a user or use an existing user to assume a role with owner-level priviliges on schema. 
+CREATE WAREHOUSE streamlit_warehouse
+  WITH WAREHOUSE_SIZE = 'XSMALL'
+  AUTO_SUSPEND = 60
+  AUTO_RESUME = TRUE
+  INITIALLY_SUSPENDED = TRUE
+  COMMENT = 'Streamlit virtual warehouse';
+The command should successfully execute with the following message. 
+ 
+3.	Now let us create a database for storing Streamlit apps.
+CREATE DATABASE streamlit_db;
+The query should return one row showing information about the just created database.
+ 
+4.	To interact with the database created above, let us create a schema.
+CREATE SCHEMA streamlit_schema;
+The result should look like as shown below.
+ 
+5.	Next step is to create a user that can create and run Streamlit apps. 
+CREATE USER streamlit_user
+  PASSWORD = 'streamlit_SFCB_initial_pwd_1!'
+  DEFAULT_ROLE = 'public'
+  DEFAULT_WAREHOUSE = streamlit_warehouse
+  DEFAULT_NAMESPACE = streamlit_db.streamlit_schema
+  MUST_CHANGE_PASSWORD = TRUE;
+The above code has created a user successfully that’s be required to change password on first login.
+  
+6.	Given we have a database, warehouse and schema creates, let us set it up for the user. We need to execute a few grants to enable the user. First, we will create a ROLE that can be given the right privileges.
+CREATE ROLE streamlit_creator;
+GRANT USAGE ON DATABASE streamlit_db TO ROLE streamlit_creator;
+GRANT USAGE ON SCHEMA streamlit_db.streamlit_schema TO ROLE streamlit_creator;
+GRANT CREATE STREAMLIT ON SCHEMA streamlit_db.streamlit_schema TO ROLE streamlit_creator;
+GRANT CREATE STAGE ON SCHEMA streamlit_db.streamlit_schema TO ROLE streamlit_creator;
+ 
+Navigate to Admin > Users and Roles should show following.
+ 
+7.	Now that we have user and role created, let us setup some grants for the role streamlit_creator. We intend to allow select on all future tables to be created in the schema.
+GRANT SELECT ON FUTURE TABLES IN SCHEMA streamlit_db.streamlit_schema TO ROLE streamlit_creator;
+8.	Now that we have user and role setup, we can create a table for our Streamlit app to query.
+-- Create a table in your Snowflake schema 
+-- for use with the app to be created later
+CREATE OR REPLACE TABLE streamlit_db.streamlit_schema.sample_data_streamlit_r1 (
+    id INT,
+    name STRING,
+    age INT,
+    city STRING
+);
+-- Insert sample data into the table
+INSERT INTO streamlit_db.streamlit_schema.sample_data_streamlit_r1 (id, name, age, city) VALUES
+(1, 'Alice', 30, 'New York'),
+(2, 'Bob', 25, 'San Francisco'),
+(3, 'Charlie', 35, 'Los Angeles'),
+(4, 'Diana', 28, 'Chicago');
+9.	Now, let us login into a new browser tab with the newly created user, streamlit_user. Then, navigate to Projects > Streamlit and try and add a new app. There is a button towards top-right of the window. Please make sure you have set the current schema to the newly creates, streamlit_schema. 
+ 
+It has already picked up the correct database, warehouse and schema. Give your app a name. We are calling it streamlit-app-r1. The idea is to create a simple app that allows us to validate that the environment setup is working.
+10.	Let's enhance the app by adding code to retrieve and display data. The app will query the previously created table and show its contents as a table on the screen for the user. We will use the session object to establish a connection and execute the query. The data retrieved will be stored in a DataFrame, which will then be displayed as a table.
+import streamlit as st
+import pandas as pd
+from snowflake.snowpark.context import get_active_session
+
+session = get_active_session()
+
+# Streamlit interface
+st.title("Snowflake Data Viewer - SFCBed2 - Streamlit R1")
+
+st.write("Fetching data from Snowflake...")
+
+# Query the data from Snowflake and display the data as a table using pandas
+st.write(session.table("sample_data_streamlit_r1").to_pandas())
+The above code uses Pandas to manage data resulting from table query. The query is facilitated by a Snowflake-streamlit session. When you run the above code by using the run button on top right of the WebUI, the result will be as follows. 
+How it works
+This setup leverages key principles of Snowflake's architecture to create a seamless and efficient environment for a Streamlit application. At the heart of this process is the concept of a virtual warehouse, which in Snowflake serves as the computational engine that powers data processing tasks. By configuring an `XSMALL` warehouse with auto-suspend and auto-resume features, we ensure that resources are used efficiently—scaling up as needed for data queries and minimizing costs by suspending operations during periods of inactivity.
+
+The creation of a dedicated database and schema is fundamental to Snowflake’s data organization. Databases in Snowflake are logical containers for schemas, which in turn hold tables, views, and other objects. This hierarchical structure allows for a clear separation of concerns, where each component of the application is neatly organized. The `streamlit_db` and `streamlit_schema` serve as the primary storage areas for all objects related to the Streamlit app, ensuring that data management is both structured and secure.
+
+User management in Snowflake is designed around roles and permissions, which are crucial for maintaining security and operational efficiency. By creating a specific user, `streamlit_user`, and associating it with a custom role, `streamlit_creator`, we establish a controlled environment where the user has just the right level of access—enough to develop and deploy the application without exposing the system to unnecessary risks. The principle of least privilege is applied here, ensuring that the user can only access what is necessary for the task at hand.
+
+The permissions granted to `streamlit_creator` are carefully crafted to facilitate app development. Granting `CREATE STREAMLIT` and `CREATE STAGE` permissions within the schema enables the user to build and manage the necessary components for the Streamlit app directly within Snowflake. The ability to grant `SELECT` privileges on all future tables ensures that the environment is not only secure but also adaptable—allowing new data to be incorporated into the app without requiring further manual configuration.
+
+Finally, the process of creating and populating a table within the schema exemplifies how data is stored and managed in Snowflake. The `sample_data_streamlit_r1` table is a simple example, but it demonstrates the ease with which data can be structured and accessed. By storing the data in this way, Snowflake’s powerful querying capabilities are leveraged, allowing for real-time interaction between the Streamlit app and the underlying data.
+
+This final part of the setup integrates Snowflake's powerful data processing capabilities with Streamlit’s intuitive user interface, allowing for a seamless connection between the Snowflake environment and a Streamlit app.
+
+The Streamlit application begins by importing necessary modules—`streamlit`, `pandas`, and Snowflake's `snowpark.context`. The `streamlit` library is used to create the app's interface, while `pandas` is employed for data manipulation and display. The crucial element here is the `get_active_session` function, which taps directly into the Snowflake session that was established earlier within the Snowflake console.
+
+By invoking `get_active_session`, the app leverages an active connection to Snowflake, ensuring that all operations—such as querying and fetching data—are performed within the secure, controlled environment that was meticulously set up earlier. This session management is key to maintaining a persistent and secure connection between the app and Snowflake's data warehouse.
+
+The app itself starts with a simple user interface, displaying a title and a message indicating that data is being fetched from Snowflake. This interaction with the user is straightforward, designed to be accessible to a wide audience without requiring technical knowledge of the underlying systems.
+
+The real power lies in the query operation, where the app fetches data from the `sample_data_streamlit_r1` table using the `session.table` method. This method allows the app to retrieve data directly from Snowflake into a pandas DataFrame. Pandas, a versatile data analysis library, provides the tools to manipulate and display the data in a tabular format, which is then rendered in the Streamlit app. 
+
+This process highlights the efficiency and simplicity of Snowflake's integration with external applications like Streamlit. The app can dynamically query live data from Snowflake, transforming it into a format that is both easy to manipulate and visually accessible to the user. 
+
+In summary, this setup is a practical application of Snowflake’s core principles—efficient resource management, structured data organization, secure access control, and scalable data processing. It lays the groundwork for developing robust data applications that can grow and adapt within a secure and efficient environment.
